@@ -1,0 +1,10 @@
+{
+  "name": "vtuwise",
+  "private": true,
+  "version": "1.0.0",
+  "description": "VTU result desk — USN search, official captcha fetch, marksheets, and ranks.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

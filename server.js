@@ -1,0 +1,515 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { randomUUID } = require('crypto');
+const grades = require('./lib/grades');
+const { parseResultHtml } = require('./lib/parse');
+
+const PORT = process.env.PORT || 4173;
+const ROOT = __dirname;
+const PUBLIC = path.join(ROOT, 'public');
+const DATA = path.join(ROOT, 'data', 'students.json');
+const VTU = 'https://results.vtu.ac.in';
+
+const EXAMS = [
+  { id: 'mj26', name: 'May / June 2026 · CBCS', path: 'MJ26cbcs' },
+  { id: 'mj26rv', name: 'May / June 2026 · Revaluation', path: 'MJ26rvcbcs' },
+  { id: 'sme26', name: 'Summer / Makeup 2026', path: 'SME26cbcs' },
+  { id: 'ode26', name: 'November 2026 · ODE', path: 'ODEN26cbcs' },
+  { id: 'd25', name: 'Dec 2025 / Jan 2026 · CBCS', path: 'D25J26Ecbcs' },
+  { id: 'd25rv', name: 'Dec 2025 / Jan 2026 · Revaluation', path: 'D25J26RVcbcs' },
+  { id: 'jj25', name: 'June / July 2025 · CBCS', path: 'JJEcbcs25' },
+  { id: 'jj25rv', name: 'June / July 2025 · Revaluation', path: 'JJRVcbcs25' },
+  { id: 'dj25', name: 'Dec 2024 / Jan 2025 · CBCS', path: 'DJcbcs25' },
+  { id: 'jj24', name: 'June / July 2024 · CBCS', path: 'JJEcbcs24' },
+  { id: 'dj24', name: 'Dec 2023 / Jan 2024 · CBCS', path: 'DJcbcs24' },
+  { id: 'mu25', name: 'Makeup 2025', path: 'MakeUpEcbcs25' },
+  { id: 'mu24', name: 'Makeup 2024', path: 'MakeUpEcbcs24' },
+];
+
+const sessions = new Map();
+
+function sub(code, name, internal, external, result) {
+  const total = (internal ?? 0) + (external ?? 0);
+  return { subject_code: code, subject_name: name, internal, external, total, grade: '', result };
+}
+
+const SAMPLE = {
+  '1XX22CS001': {
+    student: { usn: '1XX22CS001', name: 'Ananya Rao', branch: '', batch: '', sample: true },
+    semesters: {
+      3: [
+        sub('BCS301', 'Mathematics for CS', 38, 52, 'P'),
+        sub('BCS302', 'Digital Design & Computer Organization', 40, 48, 'P'),
+        sub('BCS303', 'Operating Systems', 36, 44, 'P'),
+        sub('BCS304', 'Data Structures and Applications', 42, 46, 'P'),
+        sub('BCS305', 'Data Structures Lab', 46, 0, 'P'),
+        sub('BCS306', 'Object Oriented Programming', 35, 41, 'P'),
+        sub('BCS307', 'Social Connect', 44, 0, 'P'),
+        sub('BCSL358', 'Lab / Ability Enhancement', 47, 0, 'P'),
+      ],
+      4: [
+        sub('BCS401', 'Analysis & Design of Algorithms', 33, 40, 'P'),
+        sub('BCS402', 'Microcontrollers', 37, 49, 'P'),
+        sub('BCS403', 'Database Management System', 41, 55, 'P'),
+        sub('BCS404', 'ADA Lab', 45, 0, 'P'),
+        sub('BCS405', 'Biology for Engineers', 30, 28, 'P'),
+        sub('BCS407', 'Universal Human Values', 40, 0, 'P'),
+        sub('BCS408', 'Ability Enhancement', 42, 0, 'P'),
+        sub('BCS456', 'Technical Writing', 38, 0, 'P'),
+      ],
+      5: [
+        sub('BCS501', 'Software Engineering', 34, 36, 'P'),
+        sub('BCS502', 'Computer Networks', 29, 22, 'F'),
+        sub('BCS503', 'Theory of Computation', 31, 39, 'P'),
+        sub('BCS504', 'CN Lab', 40, 0, 'P'),
+        sub('BCS508', 'Environmental Studies', 36, 0, 'P'),
+        sub('BCS515', 'Database Lab', 44, 0, 'P'),
+        sub('BCS557', 'Professional Elective', 33, 42, 'P'),
+        sub('BCS586', 'Mini Project', 46, 0, 'P'),
+      ],
+    },
+  },
+  '1XX22CS002': {
+    student: { usn: '1XX22CS002', name: 'Rahul Shenoy', branch: '', batch: '', sample: true },
+    semesters: {
+      5: [
+        sub('BCS501', 'Software Engineering', 40, 50, 'P'),
+        sub('BCS502', 'Computer Networks', 38, 47, 'P'),
+        sub('BCS503', 'Theory of Computation', 36, 44, 'P'),
+        sub('BCS504', 'CN Lab', 48, 0, 'P'),
+        sub('BCS508', 'Environmental Studies', 42, 0, 'P'),
+        sub('BCS515', 'Database Lab', 45, 0, 'P'),
+        sub('BCS557', 'Professional Elective', 39, 51, 'P'),
+        sub('BCS586', 'Mini Project', 47, 0, 'P'),
+      ],
+    },
+  },
+  '1XX22CS003': {
+    student: { usn: '1XX22CS003', name: 'Meera Patil', branch: '', batch: '', sample: true },
+    semesters: {
+      5: [
+        sub('BCS501', 'Software Engineering', 28, 30, 'P'),
+        sub('BCS502', 'Computer Networks', 25, 18, 'F'),
+        sub('BCS503', 'Theory of Computation', 22, 16, 'F'),
+        sub('BCS504', 'CN Lab', 35, 0, 'P'),
+        sub('BCS508', 'Environmental Studies', 30, 0, 'P'),
+        sub('BCS515', 'Database Lab', 33, 0, 'P'),
+        sub('BCS557', 'Professional Elective', 27, 20, 'F'),
+        sub('BCS586', 'Mini Project', 40, 0, 'P'),
+      ],
+    },
+  },
+};
+
+function decorate(record) {
+  const meta = grades.metaFromUSN(record.student.usn);
+  record.student.branch = record.student.branch || meta.branch;
+  record.student.batch = record.student.batch || meta.batch;
+  record.student.college = meta.college;
+  record.stats = grades.summarize(record);
+  return record;
+}
+
+function loadStore() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function saveStore(store) {
+  fs.mkdirSync(path.dirname(DATA), { recursive: true });
+  const clean = {};
+  Object.entries(store).forEach(([usn, rec]) => {
+    if (rec.student && rec.student.sample) return;
+    clean[usn] = rec;
+  });
+  fs.writeFileSync(DATA, JSON.stringify(clean, null, 2));
+}
+
+let store = loadStore();
+
+function getRecord(usn) {
+  const key = usn.toUpperCase();
+  if (store[key]) return decorate(structuredClone(store[key]));
+  if (SAMPLE[key]) return decorate(structuredClone(SAMPLE[key]));
+  return null;
+}
+
+function putRecord(record) {
+  const usn = record.student.usn.toUpperCase();
+  record.student.usn = usn;
+  record.student.sample = false;
+  decorate(record);
+  store[usn] = record;
+  saveStore(store);
+  return decorate(structuredClone(record));
+}
+
+function mergeRecord(existing, incoming) {
+  const base = existing
+    ? structuredClone(existing)
+    : { student: { ...incoming.student }, semesters: {} };
+  if (incoming.student.name && incoming.student.name !== 'Student') {
+    base.student.name = incoming.student.name;
+  }
+  base.student.usn = incoming.student.usn || base.student.usn;
+  Object.entries(incoming.semesters || {}).forEach(([sem, subjects]) => {
+    const prev = base.semesters[sem] || [];
+    const map = new Map(prev.map((s) => [s.subject_code, s]));
+    subjects.forEach((s) => map.set(s.subject_code, s));
+    base.semesters[sem] = [...map.values()];
+  });
+  return putRecord(base);
+}
+
+function cohortRecords(usn, type) {
+  const me = grades.metaFromUSN(usn);
+  const all = { ...SAMPLE, ...store };
+  return Object.values(all)
+    .map((rec) => decorate(structuredClone(rec)))
+    .filter((rec) => {
+      const meta = grades.metaFromUSN(rec.student.usn);
+      if (type === 'class') return meta.cohort === me.cohort;
+      return meta.univ === me.univ;
+    });
+}
+
+function send(res, status, body, type) {
+  const payload = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': type || 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(payload);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try { resolve(JSON.parse(raw)); } catch (err) { reject(err); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function mergeCookies(current, setCookies) {
+  const jar = new Map();
+  String(current || '').split(';').forEach((part) => {
+    const [k, ...rest] = part.trim().split('=');
+    if (k && rest.length) jar.set(k, rest.join('='));
+  });
+  (setCookies || []).forEach((line) => {
+    const pair = String(line).split(';')[0];
+    const eq = pair.indexOf('=');
+    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+  });
+  return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+const VTU_TIMEOUT_MS = Number(process.env.VTU_TIMEOUT_MS || 12000);
+
+async function vtuRequest(url, { cookies = '', method = 'GET', form, referer, timeoutMs = VTU_TIMEOUT_MS } = {}) {
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Connection: 'keep-alive',
+    Referer: referer || url,
+    Origin: VTU,
+  };
+  if (cookies) headers.Cookie = cookies;
+  let body;
+  if (form) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    body = new URLSearchParams(form).toString();
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body, redirect: 'manual', signal: controller.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error(`results.vtu.ac.in took longer than ${Math.round(timeoutMs / 1000)}s to respond. VTU servers appear slow or offline right now.`);
+    }
+    const code = err && err.cause && err.cause.code;
+    if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || code === 'EHOSTUNREACH') {
+      throw new Error('results.vtu.ac.in is currently unreachable (VTU server appears offline). Try again when VTU is back online, or test with sample USNs (1XX22CS001–003) / Manual Entry.');
+    }
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+      throw new Error('Could not resolve results.vtu.ac.in. Check your internet/DNS connection.');
+    }
+    throw new Error(`Could not connect to results.vtu.ac.in (${code || err.message || 'network error'}).`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  const buf = Buffer.from(await res.arrayBuffer());
+  return {
+    status: res.status,
+    location: res.headers.get('location'),
+    contentType: res.headers.get('content-type') || '',
+    cookies: mergeCookies(cookies, setCookies),
+    buf,
+    text: () => buf.toString('utf8'),
+  };
+}
+
+function resolveExam(examId, customUrl) {
+  if (customUrl) {
+    const raw = String(customUrl).trim();
+    const withProto = /^https?:\/\//i.test(raw) ? raw : `${VTU}/${raw.replace(/^\//, '')}`;
+    const url = new URL(withProto);
+    if (url.hostname !== 'results.vtu.ac.in') {
+      throw new Error('Paste a link from results.vtu.ac.in only.');
+    }
+    let base = url.pathname;
+    if (base.endsWith('.php')) base = base.slice(0, base.lastIndexOf('/'));
+    base = base.replace(/\/$/, '');
+    return { indexUrl: `${VTU}${base}/index.php`, resultUrl: `${VTU}${base}/resultpage.php` };
+  }
+  const exam = EXAMS.find((e) => e.id === examId) || EXAMS[0];
+  return {
+    indexUrl: `${VTU}/${exam.path}/index.php`,
+    resultUrl: `${VTU}/${exam.path}/resultpage.php`,
+    name: exam.name,
+  };
+}
+
+async function openCaptcha(target) {
+  const started = Date.now();
+  let cookies = '';
+  let currentUrl = target.indexUrl;
+  let page = await vtuRequest(currentUrl, { cookies });
+  cookies = page.cookies;
+
+  for (let i = 0; i < 3 && page.status >= 300 && page.status < 400 && page.location; i++) {
+    const next = new URL(page.location, currentUrl).href;
+    page = await vtuRequest(next, { cookies, referer: currentUrl });
+    currentUrl = next;
+    cookies = page.cookies;
+  }
+
+  if (page.status >= 400) {
+    throw new Error(`VTU returned HTTP ${page.status} for this exam link. Try another exam sitting.`);
+  }
+
+  const html = page.text();
+  const token = (
+    html.match(/name=["']Token["'][^>]*value=["']([^"']+)["']/i) ||
+    html.match(/value=["']([^"']+)["'][^>]*name=["']Token["']/i) ||
+    []
+  )[1];
+  if (!token) {
+    throw new Error('VTU did not return a result form. The exam link may be down.');
+  }
+  const src = (
+    html.match(/<img[^>]+src=["']([^"']*captcha[^"']*)["']/i) ||
+    html.match(/<img[^>]+src=["']([^"']*securimage[^"']*)["']/i) ||
+    []
+  )[1];
+  if (!src) throw new Error('Captcha image was not on the VTU form.');
+  const captchaUrl = new URL(src.replace(/&amp;/g, '&'), currentUrl).href;
+  const img = await vtuRequest(captchaUrl, { cookies, referer: currentUrl });
+  if (img.status >= 400 || !img.buf.length) {
+    throw new Error(`VTU captcha image failed to load (HTTP ${img.status}).`);
+  }
+  cookies = img.cookies || cookies;
+  const mime = img.contentType.includes('png') ? 'image/png' : img.contentType.includes('gif') ? 'image/gif' : 'image/jpeg';
+  const id = randomUUID();
+  sessions.set(id, { cookies, token, ...target, created: Date.now() });
+  const tookMs = Date.now() - started;
+  console.log(`[captcha] ${target.indexUrl} loaded in ${tookMs}ms`);
+  return { sessionId: id, captcha: `data:${mime};base64,${img.buf.toString('base64')}`, tookMs };
+}
+
+function pruneSessions() {
+  const cutoff = Date.now() - 12 * 60 * 1000;
+  for (const [id, session] of sessions) {
+    if (session.created < cutoff) sessions.delete(id);
+  }
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.png': 'image/png',
+};
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' });
+      return res.end();
+    }
+
+    if (url.pathname === '/api/exams') return send(res, 200, { exams: EXAMS });
+
+    if (url.pathname === '/api/status') {
+      return send(res, 200, {
+        ok: true,
+        runtime: 'node',
+        nodeVersion: process.version,
+        exams: EXAMS.length,
+        savedStudents: Object.keys(store).length,
+        sampleUSNs: Object.keys(SAMPLE),
+      });
+    }
+
+    if (url.pathname === '/api/student' && req.method === 'GET') {
+      const usn = (url.searchParams.get('usn') || '').toUpperCase();
+      const record = getRecord(usn);
+      if (!record) return send(res, 200, { success: false, source: 'miss' });
+      return send(res, 200, { success: true, source: record.student.sample ? 'sample' : 'saved', data: record });
+    }
+
+    if (url.pathname === '/api/captcha' && req.method === 'POST') {
+      pruneSessions();
+      const body = await readBody(req);
+      const target = resolveExam(body.examId, body.url);
+      const opened = await openCaptcha(target);
+      return send(res, 200, { success: true, ...opened });
+    }
+
+    if (url.pathname === '/api/submit' && req.method === 'POST') {
+      const body = await readBody(req);
+      const session = sessions.get(body.sessionId);
+      const usn = String(body.usn || '').toUpperCase();
+      const captcha = String(body.captcha || '').trim();
+      if (!session) return send(res, 200, { success: false, error: 'Captcha expired. Load a new one.', retry: true });
+      if (!/^\d[A-Z]{2}\d{2}[A-Z]{2}\d{3}$/.test(usn)) {
+        return send(res, 200, { success: false, error: 'USN should look like 1XX22CS001.' });
+      }
+      if (captcha.length < 4) return send(res, 200, { success: false, error: 'Enter the captcha letters.' });
+      const year = new Date().getFullYear();
+      let posted = await vtuRequest(session.resultUrl, {
+        cookies: session.cookies,
+        method: 'POST',
+        referer: session.indexUrl,
+        form: {
+          lns: usn,
+          captchacode: captcha,
+          Token: session.token,
+          js_token: Buffer.from(`student_access_${year}`).toString('base64'),
+        },
+      });
+      let postCookies = posted.cookies;
+      let postUrl = session.resultUrl;
+      for (let i = 0; i < 3 && posted.status >= 300 && posted.status < 400 && posted.location; i++) {
+        const next = new URL(posted.location, postUrl).href;
+        posted = await vtuRequest(next, { cookies: postCookies, referer: postUrl });
+        postUrl = next;
+        postCookies = posted.cookies || postCookies;
+      }
+      sessions.delete(body.sessionId);
+      const parsed = parseResultHtml(posted.text(), usn);
+      if (!parsed.ok) return send(res, 200, { success: false, error: parsed.error, retry: !!parsed.retry });
+      const saved = mergeRecord(store[usn] || null, parsed);
+      return send(res, 200, { success: true, source: 'live', data: saved });
+    }
+
+    if (url.pathname === '/api/manual' && req.method === 'POST') {
+      const body = await readBody(req);
+      const usn = String(body.usn || '').toUpperCase();
+      const sem = Number(body.semester);
+      if (!/^\d[A-Z]{2}\d{2}[A-Z]{2}\d{3}$/.test(usn)) {
+        return send(res, 200, { success: false, error: 'Enter a valid USN first.' });
+      }
+      if (!sem || sem < 1 || sem > 8) return send(res, 200, { success: false, error: 'Choose a semester from 1 to 8.' });
+      const subjects = (body.subjects || []).filter((s) => s && s.subject_code && s.subject_name).map((s) => ({
+        subject_code: String(s.subject_code).toUpperCase().trim(),
+        subject_name: String(s.subject_name).trim(),
+        internal: s.internal === '' || s.internal === null || s.internal === undefined ? null : Number(s.internal),
+        external: s.external === '' || s.external === null || s.external === undefined ? null : Number(s.external),
+        total: s.total === '' || s.total === null || s.total === undefined ? null : Number(s.total),
+        grade: '',
+        result: ['P', 'F', 'AB', 'WH', 'RV'].includes(s.result) ? s.result : 'P',
+        credits: s.credits === '' || s.credits === undefined ? undefined : Number(s.credits),
+      }));
+      if (!subjects.length) return send(res, 200, { success: false, error: 'Add at least one subject.' });
+      const existing = store[usn] ? structuredClone(store[usn]) : (SAMPLE[usn] ? structuredClone(SAMPLE[usn]) : null);
+      const saved = mergeRecord(existing, {
+        student: { usn, name: body.name || (existing && existing.student.name) || 'Student' },
+        semesters: { [sem]: subjects },
+      });
+      return send(res, 200, { success: true, source: 'manual', data: saved });
+    }
+
+    if (url.pathname === '/api/rank' && req.method === 'GET') {
+      const usn = (url.searchParams.get('usn') || '').toUpperCase();
+      const type = url.searchParams.get('type') === 'university' ? 'university' : 'class';
+      const sem = url.searchParams.get('sem') || 'all';
+      const mine = getRecord(usn);
+      if (!mine) return send(res, 200, { success: false, error: 'Look up this USN before ranking it.' });
+      const rows = cohortRecords(usn, type).map((rec) => {
+        const score = sem === 'all'
+          ? rec.stats.cgpa
+          : (rec.stats.semSgpa[sem] || 0);
+        return {
+          usn: rec.student.usn,
+          name: rec.student.name,
+          cgpa: Number(rec.stats.cgpa.toFixed(2)),
+          sgpa: Number((rec.stats.semSgpa[sem] || 0).toFixed(2)),
+          score: Number(score.toFixed(2)),
+          passPercent: rec.stats.passPercent,
+          sample: !!rec.student.sample,
+        };
+      }).filter((row) => row.score > 0 || row.usn === usn);
+      rows.sort((a, b) => b.score - a.score || a.usn.localeCompare(b.usn));
+      let last = null;
+      let lastRank = 0;
+      rows.forEach((row, i) => {
+        if (row.score !== last) {
+          lastRank = i + 1;
+          last = row.score;
+        }
+        row.rank = lastRank;
+      });
+      const me = rows.find((row) => row.usn === usn) || null;
+      return send(res, 200, {
+        success: true,
+        type,
+        sem,
+        total: rows.length,
+        me,
+        rows,
+        note: type === 'class'
+          ? 'Class rank compares students from the same college, batch, and branch whose results are saved here.'
+          : 'University rank compares the same batch and branch across colleges saved on this desk.',
+      });
+    }
+
+    if (url.pathname === '/js/grades.js') {
+      return send(res, 200, fs.readFileSync(path.join(ROOT, 'lib', 'grades.js')), 'text/javascript; charset=utf-8');
+    }
+
+    let filePath = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
+    filePath = path.normalize(filePath).replace(/^(\.\.[/\\])+/, '');
+    const abs = path.join(PUBLIC, filePath);
+    if (!abs.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
+    if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) {
+      return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+    }
+    return send(res, 200, fs.readFileSync(abs), MIME[path.extname(abs)] || 'application/octet-stream');
+  } catch (err) {
+    return send(res, 500, { success: false, error: err.message || 'Server error' });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`VTUwise result desk at http://127.0.0.1:${PORT}`);
+});

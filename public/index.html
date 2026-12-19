@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#4F46E5" />
+<title>VTU Results | VTUwise</title>
+<meta name="description" content="Check VTU semester results by USN with detailed marksheets, 2022 & 2025 scheme SGPA/CGPA, PDF download, manual 1st sem entry, and class/university ranks." />
+
+<!-- Exact vtuwise.in typography: DM Sans + Marck Script (logo) + JetBrains Mono (USN/marks) -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&family=JetBrains+Mono:wght@500;600;700&family=Marck+Script&display=swap" rel="stylesheet" />
+
+<!-- Chart.js & jsPDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+
+<link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+
+<!-- ══════════════════ NAVBAR (minimal, zero links) ══════════════════ -->
+<header class="navbar" id="siteNavbar">
+  <div class="nav-content">
+    <div class="logo" id="brandHome" role="button" tabindex="0" aria-label="VTUwise Results Home">
+      <span class="logo-vtu">VTU</span><span class="logo-wise"> wise.</span>
+      <span class="logo-divider" aria-hidden="true"></span>
+      <span class="logo-results-text">Results</span>
+    </div>
+
+    <div class="nav-actions">
+      <button type="button" class="theme-icon-btn" id="historyBtn" aria-expanded="false" aria-controls="historyPanel" title="Recent searches" aria-label="Recent searches">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      </button>
+      <button type="button" class="theme-icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
+        <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- HISTORY POPOVER / PANEL -->
+  <div class="surface history-panel" id="historyPanel" style="display:none">
+    <div class="history-header">
+      <h3>Recent Searches</h3>
+      <button type="button" class="link-danger" id="clearHistory">Clear all</button>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+
+  <!-- ══════════════════ SEARCH SECTION (centered card over subtle grid) ══════════════════ -->
+  <section class="search-section" id="searchSection">
+    <div class="search-center">
+      <div class="search-intro">
+        <span class="search-eyebrow">VTUwise Result Portal</span>
+        <h1 class="search-title">Check Your <span class="title-accent">VTU Results</span></h1>
+        <p class="search-sub">Enter your 10-character USN to view semester marksheets, SGPA, CGPA &amp; downloadable PDF reports.</p>
+      </div>
+
+      <div class="lookup-card">
+        <form id="searchForm" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="usnInput" class="field-label">
+              <span>University Seat Number (USN)</span>
+              <span class="usn-badge" id="usnBadge"></span>
+            </label>
+            <div class="input-shell">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M14 10h4M14 14h3M6.5 16c.6-1.5 1.7-2 2.5-2s1.9.5 2.5 2"/></svg>
+              <input
+                type="text"
+                id="usnInput"
+                class="mono-input"
+                placeholder="1XX22CS001"
+                maxlength="10"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field-hint" id="usnHint">Format: 1XX22CS001 (10 characters)</div>
+          </div>
+
+          <div class="field-group">
+            <label for="examSelect" class="field-label">Exam Sitting</label>
+            <select id="examSelect" class="select-shell"></select>
+          </div>
+
+          <button type="submit" class="btn-primary btn-full" id="searchBtn" disabled>
+            <span class="btn-text">Check Results</span>
+            <span class="btn-arrow" aria-hidden="true">&#10132;</span>
+          </button>
+        </form>
+
+        <!-- Captcha Panel (revealed on cache miss) -->
+        <div class="captcha-panel" id="captchaPanel" style="display:none">
+          <div class="divider-label"><span>Official VTU Verification</span></div>
+          <div class="captcha-row">
+            <div class="captcha-img-wrap">
+              <img id="captchaImg" alt="Captcha from results.vtu.ac.in" style="display:none" />
+              <div class="captcha-loader" id="captchaLoader">
+                <div class="spin"></div>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" id="refreshCaptcha" title="Load new captcha" aria-label="Refresh captcha">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+            <div class="captcha-input-wrap">
+              <input
+                type="text"
+                id="captchaInput"
+                class="mono-input"
+                placeholder="Enter captcha"
+                maxlength="8"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
+                inputmode="text"
+                style="text-transform: none !important;"
+              />
+            </div>
+          </div>
+          <div class="captcha-status" id="captchaStatus"></div>
+          <div class="captcha-actions">
+            <button type="button" class="btn-primary btn-full" id="submitCaptcha">
+              Fetch Result
+              <span aria-hidden="true">&#10132;</span>
+            </button>
+            <button type="button" class="btn-secondary" id="cancelCaptcha" style="display:none">Cancel</button>
+          </div>
+        </div>
+
+        <div class="sample-strip">
+          <span class="sample-label">Try sample:</span>
+          <div class="sample-chips">
+            <button type="button" class="sample-chip" data-usn="1XX22CS001">1XX22CS001</button>
+            <button type="button" class="sample-chip" data-usn="1XX22CS002">1XX22CS002</button>
+            <button type="button" class="sample-chip" data-usn="1XX22CS003">1XX22CS003</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Tools Strip matching vtuwise.in ecosystem -->
+    <div class="quick-links-strip">
+      <a class="qcard" href="https://vtuwise.in/sgpa-calculator" target="_blank" rel="noopener noreferrer">
+        <span class="qcard-icon indigo">&#129518;</span>
+        <div>
+          <strong>SGPA Calculator</strong>
+          <span>2022 &amp; 2025 Scheme</span>
+        </div>
+      </a>
+      <a class="qcard" href="https://vtuwise.in/cgpa-calculator" target="_blank" rel="noopener noreferrer">
+        <span class="qcard-icon blue">&#128202;</span>
+        <div>
+          <strong>CGPA Calculator</strong>
+          <span>Cumulative &amp; %</span>
+        </div>
+      </a>
+      <a class="qcard" href="https://vtuwise.in/model-papers" target="_blank" rel="noopener noreferrer">
+        <span class="qcard-icon purple">&#128196;</span>
+        <div>
+          <strong>Model Papers</strong>
+          <span>Solved PDF Archive</span>
+        </div>
+      </a>
+      <a class="qcard" href="https://vtuwise.in/previous-year-question-papers" target="_blank" rel="noopener noreferrer">
+        <span class="qcard-icon emerald">&#128218;</span>
+        <div>
+          <strong>PYQPs</strong>
+          <span>Past Exam Papers</span>
+        </div>
+      </a>
+    </div>
+  </section>
+
+  <!-- ══════════════════ RESULT SECTION ══════════════════ -->
+  <section class="result-section" id="resultSection" style="display:none">
+    <!-- Toolbar -->
+    <div class="result-toolbar">
+      <button type="button" class="btn-secondary" id="backBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+        New Search
+      </button>
+      <div class="toolbar-actions">
+        <span class="source-badge" id="sourceBadge"></span>
+        <button type="button" class="btn-secondary" id="exportCsvBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+          CSV
+        </button>
+        <button type="button" class="btn-primary" id="downloadBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- Student Masthead (deep indigo VTUwise banner style) -->
+    <div class="masthead-banner" id="profileCard">
+      <div class="masthead-avatar" id="profileAvatar">
+        <span id="profileInitials">?</span>
+      </div>
+      <div class="masthead-info">
+        <h2 class="masthead-name" id="profileName">&ndash;</h2>
+        <div class="masthead-meta">
+          <button type="button" class="usn-copy-chip" id="copyUsnBtn" title="Click to copy USN">
+            <span id="profileUSN">&ndash;</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <span class="banner-tag" id="profileBranch">&ndash;</span>
+          <span class="banner-tag" id="profileBatch">&ndash;</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <div class="kpi-strip">
+      <div class="surface kpi-tile kpi-featured">
+        <span class="kpi-label">Cumulative GPA</span>
+        <strong class="kpi-val" id="statCGPA">&ndash;</strong>
+        <span class="kpi-note" id="statEqPct">VTU 10-point scale</span>
+      </div>
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Semesters Tracked</span>
+        <strong class="kpi-val" id="statSems">&ndash;</strong>
+        <span class="kpi-note" id="statCreditsNote">Credit-mapped</span>
+      </div>
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Overall Pass Rate</span>
+        <strong class="kpi-val" id="statPass">&ndash;</strong>
+        <div class="kpi-bar" aria-hidden="true"><i id="passBarFill"></i></div>
+      </div>
+    </div>
+
+    <!-- SGPA Inspector & Action Bar -->
+    <div class="surface action-bar">
+      <div class="sgpa-inspector">
+        <span class="inspector-label">SGPA</span>
+        <select id="sgpaSemSelect" class="select-shell select-compact" aria-label="Select semester for SGPA">
+          <option value="">Select Semester</option>
+        </select>
+        <strong class="inspector-val" id="sgpaResult">&ndash;</strong>
+      </div>
+      <div class="action-bar-btns">
+        <button type="button" class="btn-secondary" id="add1SemBtn">+ Add 1st Sem Result (22 Batch)</button>
+        <button type="button" class="btn-tint" id="otherSemBtn">+ Other Sem Results</button>
+      </div>
+    </div>
+
+    <!-- Performance Chart (toggled from dock / quick actions) -->
+    <div class="surface chart-card" id="chartCard" style="display:none">
+      <div class="chart-header">
+        <div>
+          <h3>Semester-wise Performance</h3>
+          <p class="chart-sub">SGPA bars against pass percentage trend</p>
+        </div>
+        <div class="chart-header-right">
+          <div class="chart-legend">
+            <span class="legend-item"><i class="dot-sgpa"></i>SGPA</span>
+            <span class="legend-item"><i class="dot-pass"></i>Pass %</span>
+          </div>
+          <button type="button" class="theme-icon-btn btn-icon-sm" id="closeChartBtn" aria-label="Hide chart">&times;</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="performanceChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Semester Cards -->
+    <div class="semesters-stack" id="semestersGrid"></div>
+  </section>
+
+  <!-- ══════════════════ OTHER SEM SECTION ══════════════════ -->
+  <section class="sub-section" id="otherSection" style="display:none">
+    <div class="result-toolbar">
+      <button type="button" class="btn-secondary" id="otherBackBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+        Back to Result
+      </button>
+      <span class="source-badge" id="otherUsnBadge">&ndash;</span>
+    </div>
+
+    <div class="surface sub-card">
+      <div class="sub-head">
+        <h2>Other Sem Results</h2>
+        <p>Fetch another exam sitting, revaluation, or makeup result from VTU and merge it into <strong class="mono-inline" id="otherUsnLabel">&ndash;</strong>.</p>
+      </div>
+
+      <div class="lookup-form">
+        <div class="field-group">
+          <label for="otherExam" class="field-label">Choose Exam Sitting</label>
+          <select id="otherExam" class="select-shell"></select>
+        </div>
+
+        <div class="divider-label"><span>OR</span></div>
+
+        <div class="field-group">
+          <label for="customUrl" class="field-label">Official results.vtu.ac.in URL</label>
+          <div class="input-shell">
+            <input type="text" id="customUrl" class="mono-input mono-normal" placeholder="https://results.vtu.ac.in/MJ26cbcs/index.php" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary btn-full" id="otherCaptchaBtn">
+          Load Official Captcha &#10132;
+        </button>
+
+        <div class="captcha-panel" id="otherCaptcha" style="display:none">
+          <div class="divider-label"><span>Solve Captcha to Merge</span></div>
+          <div class="captcha-row">
+            <div class="captcha-img-wrap">
+              <img id="otherCaptchaImg" alt="Captcha from results.vtu.ac.in" />
+            </div>
+            <button type="button" class="btn-refresh" id="otherRefresh" title="Refresh captcha" aria-label="Refresh captcha">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+            <div class="captcha-input-wrap">
+              <input type="text" id="otherCaptchaInput" class="mono-input" placeholder="Enter captcha" maxlength="8" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" style="text-transform: none !important;" />
+            </div>
+          </div>
+          <div class="captcha-actions">
+            <button type="button" class="btn-primary btn-full" id="otherSubmit">Add to Record</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════ MANUAL / 1ST SEM SECTION ══════════════════ -->
+  <section class="sub-section" id="manualSection" style="display:none">
+    <div class="result-toolbar">
+      <button type="button" class="btn-secondary" id="manualBackBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+        Back to Result
+      </button>
+      <span class="source-badge" id="manualUsnBadge">&ndash;</span>
+    </div>
+
+    <form class="surface sub-card sub-card-wide" id="manualForm">
+      <div class="sub-head">
+        <h2>Add Semester Result Manually</h2>
+        <p>Enter 1st semester (22 batch) marks or any printed grade card missing from the portal. Credits map automatically from recognised subject codes.</p>
+      </div>
+
+      <div class="manual-meta-grid">
+        <div class="field-group">
+          <label for="manualName" class="field-label">Student Name</label>
+          <div class="input-shell">
+            <input type="text" id="manualName" placeholder="Full name on marksheet" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="manualSem" class="field-label">Semester</label>
+          <select id="manualSem" class="select-shell">
+            <option value="1">Semester 1</option>
+            <option value="2">Semester 2</option>
+            <option value="3">Semester 3</option>
+            <option value="4">Semester 4</option>
+            <option value="5">Semester 5</option>
+            <option value="6">Semester 6</option>
+            <option value="7">Semester 7</option>
+            <option value="8">Semester 8</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap manual-table-wrap">
+        <table class="ledger-table manual-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Subject Name</th>
+              <th>IA</th>
+              <th>EA</th>
+              <th>Total</th>
+              <th>Cr</th>
+              <th>Result</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="manualRows"></tbody>
+        </table>
+      </div>
+
+      <div class="manual-footer">
+        <button type="button" class="btn-secondary" id="addRowBtn">+ Add Subject Row</button>
+        <button type="submit" class="btn-primary">Save Semester</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ══════════════════ RANKS SECTION ══════════════════ -->
+  <section class="sub-section" id="rankSection" style="display:none">
+    <div class="result-toolbar">
+      <button type="button" class="btn-secondary" id="rankBackBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+        Back to Result
+      </button>
+      <div class="rank-controls">
+        <div class="seg-switch" id="rankType">
+          <button type="button" class="seg-btn active" data-type="class">Class Rank</button>
+          <button type="button" class="seg-btn" data-type="university">University Rank</button>
+        </div>
+        <select id="rankSem" class="select-shell select-compact" aria-label="Select ranking basis">
+          <option value="all">Overall CGPA</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="my-rank-banner" id="myRankCard"></div>
+
+    <div class="surface sub-card sub-card-wide">
+      <div class="rank-board-head">
+        <div>
+          <h2 id="rankTitle">Class Rank</h2>
+          <p id="rankNote">Comparing students saved on this desk.</p>
+        </div>
+        <span class="source-badge" id="rankCountLabel">&ndash;</span>
+      </div>
+      <div class="table-wrap">
+        <table class="ledger-table rank-table" id="rankTable"></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING DOCK NAVIGATION (shown when a result is loaded) -->
+<nav class="vw-dock" id="vwDock" role="navigation" aria-label="Workspace quick dock" style="display:none">
+  <button type="button" class="vw-dock-btn" id="bnavResult">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+    <span>Result</span>
+  </button>
+  <button type="button" class="vw-dock-btn" id="bnavOtherSem">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Other Sem</span>
+  </button>
+  <button type="button" class="vw-dock-core" id="vwFab" aria-label="Open quick actions" aria-expanded="false">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+  </button>
+  <button type="button" class="vw-dock-btn" id="bnavClassRank">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>
+    <span>Class Rank</span>
+  </button>
+  <button type="button" class="vw-dock-btn" id="bnavUnivRank">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+    <span>Univ Rank</span>
+  </button>
+</nav>
+
+<!-- QUICK ACTIONS SHEET -->
+<div class="vw-sheet" id="vwSheet" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Quick Actions">
+  <div class="vw-sheet-bd" id="vwSheetBd"></div>
+  <div class="vw-sheet-panel" id="vwSheetPanel">
+    <div class="vw-sheet-handle" aria-hidden="true"></div>
+    <div class="vw-sheet-head">
+      <h3>Quick Actions</h3>
+      <p>Jump between result tools and exports</p>
+    </div>
+    <div class="vw-sheet-grid">
+      <button type="button" class="vw-tile" id="fshResult">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+        <span>Result</span>
+      </button>
+      <button type="button" class="vw-tile vw-tile-primary" id="fshOtherSem">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6M9 14h6"/></svg></span>
+        <span>Other Sem</span>
+      </button>
+      <button type="button" class="vw-tile vw-tile-primary" id="fshAdd1Sem">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></span>
+        <span>Add 1st Sem</span>
+      </button>
+      <button type="button" class="vw-tile" id="fshClassRank">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 20V10M12 20V4M18 20v-7"/></svg></span>
+        <span>Class Rank</span>
+      </button>
+      <button type="button" class="vw-tile" id="fshUnivRank">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span>
+        <span>Univ Rank</span>
+      </button>
+      <button type="button" class="vw-tile" id="fshChart">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg></span>
+        <span>Chart</span>
+      </button>
+      <button type="button" class="vw-tile" id="fshPdf">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
+        <span>Save PDF</span>
+      </button>
+      <button type="button" class="vw-tile" id="fshCsv">
+        <span class="vw-tile-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></span>
+        <span>Export CSV</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- LOADER OVERLAY -->
+<div class="loader-overlay" id="loaderOverlay" style="display:none">
+  <div class="surface loader-card">
+    <div class="loader-spinner" aria-hidden="true"></div>
+    <p class="loader-msg" id="loaderMsg">Checking database...</p>
+    <p class="loader-sub">Please wait</p>
+  </div>
+</div>
+
+<!-- ERROR BANNER -->
+<div class="error-banner" id="errorBanner" style="display:none" role="alert">
+  <div class="error-inner">
+    <svg class="error-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+    <p id="errorMsg"></p>
+    <button type="button" class="btn-close-error" id="closeError" aria-label="Dismiss error">&times;</button>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="vw-toast" id="toast" role="status" aria-live="polite" style="display:none"></div>
+
+<!-- FOOTER (minimal, no links) -->
+<footer class="site-footer">
+  <div class="container footer-simple">
+    <div class="logo footer-logo" aria-label="VTUwise Results">
+      <span class="logo-vtu">VTU</span><span class="logo-wise"> wise.</span>
+      <span class="logo-divider" aria-hidden="true"></span>
+      <span class="logo-results-text">Results</span>
+    </div>
+    <p class="footer-desc">
+      Provisional VTU results sourced from <code>results.vtu.ac.in</code>. For informational use only.
+    </p>
+    <p class="footer-copy">&copy; 2026 VTU wise. All Rights Reserved.</p>
+  </div>
+</footer>
+
+<script src="/js/grades.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
