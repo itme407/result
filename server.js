@@ -1,11 +1,25 @@
 'use strict';
 
 const http = require('http');
+const https = require('https');
+const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const grades = require('./lib/grades');
 const { parseResultHtml } = require('./lib/parse');
+
+const RAPIDSSL_PEM_PATH = path.join(__dirname, 'lib', 'certs', 'rapidssl-g1.pem');
+const VTU_CA_BUNDLE = fs.existsSync(RAPIDSSL_PEM_PATH)
+  ? [...tls.rootCertificates, fs.readFileSync(RAPIDSSL_PEM_PATH, 'utf8')]
+  : undefined;
+// results.vtu.ac.in serves a single leaf cert without its DigiCert/RapidSSL G1 intermediate.
+// Bundling the public intermediate keeps full strict TLS verification enabled.
+const vtuHttpsAgent = new https.Agent({
+  ca: VTU_CA_BUNDLE,
+  rejectUnauthorized: true,
+  keepAlive: false,
+});
 
 const PORT = process.env.PORT || 4173;
 const ROOT = __dirname;
@@ -23,8 +37,11 @@ const EXAMS = [
   { id: 'jj25', name: 'June / July 2025 · CBCS', path: 'JJEcbcs25' },
   { id: 'jj25rv', name: 'June / July 2025 · Revaluation', path: 'JJRVcbcs25' },
   { id: 'dj25', name: 'Dec 2024 / Jan 2025 · CBCS', path: 'DJcbcs25' },
+  { id: 'dj25rv', name: 'Dec 2024 / Jan 2025 · Revaluation', path: 'DJRVcbcs25' },
   { id: 'jj24', name: 'June / July 2024 · CBCS', path: 'JJEcbcs24' },
+  { id: 'jj24rv', name: 'June / July 2024 · Revaluation', path: 'JJRVcbcs24' },
   { id: 'dj24', name: 'Dec 2023 / Jan 2024 · CBCS', path: 'DJcbcs24' },
+  { id: 'dj24rv', name: 'Dec 2023 / Jan 2024 · Revaluation', path: 'DJRVcbcs24' },
   { id: 'mu25', name: 'Makeup 2025', path: 'MakeUpEcbcs25' },
   { id: 'mu24', name: 'Makeup 2024', path: 'MakeUpEcbcs24' },
 ];
@@ -218,51 +235,88 @@ function mergeCookies(current, setCookies) {
 
 const VTU_TIMEOUT_MS = Number(process.env.VTU_TIMEOUT_MS || 12000);
 
-async function vtuRequest(url, { cookies = '', method = 'GET', form, referer, timeoutMs = VTU_TIMEOUT_MS } = {}) {
+function vtuRequestOnce(url, { cookies = '', method = 'GET', form, referer, timeoutMs = VTU_TIMEOUT_MS } = {}) {
+  const target = new URL(url);
+  const isHttps = target.protocol === 'https:';
   const headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     Accept: 'text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    Connection: 'keep-alive',
+    Connection: 'close',
     Referer: referer || url,
     Origin: VTU,
   };
   if (cookies) headers.Cookie = cookies;
-  let body;
+  let body = null;
   if (form) {
+    body = Buffer.from(new URLSearchParams(form).toString(), 'utf8');
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    body = new URLSearchParams(form).toString();
+    headers['Content-Length'] = String(body.length);
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let res;
+
+  return new Promise((resolve, reject) => {
+    const transport = isHttps ? https : http;
+    const req = transport.request(
+      target,
+      {
+        method,
+        headers,
+        agent: isHttps ? vtuHttpsAgent : undefined,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          const rawSetCookie = res.headers['set-cookie'];
+          const setCookies = Array.isArray(rawSetCookie) ? rawSetCookie : rawSetCookie ? [rawSetCookie] : [];
+          resolve({
+            status: res.statusCode || 0,
+            location: res.headers.location || null,
+            contentType: res.headers['content-type'] || '',
+            cookies: mergeCookies(cookies, setCookies),
+            buf,
+            text: () => buf.toString('utf8'),
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(Object.assign(new Error(`results.vtu.ac.in took longer than ${Math.round(timeoutMs / 1000)}s to respond. VTU servers appear slow or offline right now.`), { code: 'ETIMEOUT_ABORT' }));
+    });
+
+    req.on('error', (err) => {
+      if (err && err.code === 'ETIMEOUT_ABORT') return reject(err);
+      const code = err && err.code;
+      if (code === 'ECONNRESET') {
+        return reject(Object.assign(new Error('Could not connect to results.vtu.ac.in (ECONNRESET).'), { code }));
+      }
+      if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || code === 'EHOSTUNREACH') {
+        return reject(new Error('results.vtu.ac.in is currently unreachable (VTU server appears offline). Try again when VTU is back online, or test with sample USNs (1XX22CS001–003) / Manual Entry.'));
+      }
+      if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+        return reject(new Error('Could not resolve results.vtu.ac.in. Check your internet/DNS connection.'));
+      }
+      return reject(new Error(`Could not connect to results.vtu.ac.in (${code || err.message || 'network error'}).`));
+    });
+
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function vtuRequest(url, opts = {}) {
   try {
-    res = await fetch(url, { method, headers, body, redirect: 'manual', signal: controller.signal });
+    return await vtuRequestOnce(url, opts);
   } catch (err) {
-    if (err && err.name === 'AbortError') {
-      throw new Error(`results.vtu.ac.in took longer than ${Math.round(timeoutMs / 1000)}s to respond. VTU servers appear slow or offline right now.`);
+    if (err && err.code === 'ECONNRESET') {
+      return await vtuRequestOnce(url, opts);
     }
-    const code = err && err.cause && err.cause.code;
-    if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || code === 'EHOSTUNREACH') {
-      throw new Error('results.vtu.ac.in is currently unreachable (VTU server appears offline). Try again when VTU is back online, or test with sample USNs (1XX22CS001–003) / Manual Entry.');
-    }
-    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
-      throw new Error('Could not resolve results.vtu.ac.in. Check your internet/DNS connection.');
-    }
-    throw new Error(`Could not connect to results.vtu.ac.in (${code || err.message || 'network error'}).`);
-  } finally {
-    clearTimeout(timer);
+    throw err;
   }
-  const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    location: res.headers.get('location'),
-    contentType: res.headers.get('content-type') || '',
-    cookies: mergeCookies(cookies, setCookies),
-    buf,
-    text: () => buf.toString('utf8'),
-  };
 }
 
 function resolveExam(examId, customUrl) {
@@ -276,7 +330,7 @@ function resolveExam(examId, customUrl) {
     let base = url.pathname;
     if (base.endsWith('.php')) base = base.slice(0, base.lastIndexOf('/'));
     base = base.replace(/\/$/, '');
-    return { indexUrl: `${VTU}${base}/index.php`, resultUrl: `${VTU}${base}/resultpage.php` };
+    return { indexUrl: `${VTU}${base}/index.php`, resultUrl: `${VTU}${base}/resultpage.php`, name: base.replace(/^\//, '') };
   }
   const exam = EXAMS.find((e) => e.id === examId) || EXAMS[0];
   return {
@@ -284,6 +338,42 @@ function resolveExam(examId, customUrl) {
     resultUrl: `${VTU}/${exam.path}/resultpage.php`,
     name: exam.name,
   };
+}
+
+// Resolve VTU sitting path from USN batch year + semester (1-8) + examType (Regular / Revaluation / Makeup)
+const SITTING_BY_TERM = {
+  // key: `${examYear}_${even ? 'E' : 'O'}` -> { Regular, Revaluation, Makeup }
+  '26_E': { Regular: 'mj26', Revaluation: 'mj26rv', Makeup: 'sme26' },
+  '26_O': { Regular: 'd25',  Revaluation: 'd25rv',  Makeup: 'mu25' },
+  '25_E': { Regular: 'jj25', Revaluation: 'jj25rv', Makeup: 'mu25' },
+  '25_O': { Regular: 'dj25', Revaluation: 'dj25rv', Makeup: 'mu24' },
+  '24_E': { Regular: 'jj24', Revaluation: 'jj24rv', Makeup: 'mu24' },
+  '24_O': { Regular: 'dj24', Revaluation: 'dj24rv', Makeup: 'mu24' },
+};
+
+function resolveExamBySem(usn, semester, examType) {
+  const cleanUsn = String(usn || '').toUpperCase();
+  const sem = Number(semester);
+  if (!/^\d[A-Z]{2}\d{2}[A-Z]{2}\d{3}$/.test(cleanUsn)) {
+    throw new Error('Enter a valid USN first.');
+  }
+  if (!sem || sem < 1 || sem > 8) {
+    throw new Error('Select a semester from 1 to 8.');
+  }
+  const type = ['Regular', 'Revaluation', 'Makeup'].includes(examType) ? examType : 'Regular';
+  const batchYr = parseInt(cleanUsn.slice(3, 5), 10); // e.g. 23 for 2023 batch
+  const academicOffset = Math.ceil(sem / 2); // sem 1,2 -> +1 (yr 24); sem 3,4 -> +2 (yr 25); sem 5,6 -> +3 (yr 26)
+  const examYr = batchYr + academicOffset;
+  const isEven = sem % 2 === 0;
+  const termKey = `${examYr}_${isEven ? 'E' : 'O'}`;
+  const slot = SITTING_BY_TERM[termKey];
+  if (slot && slot[type]) {
+    return resolveExam(slot[type], null);
+  }
+  // Fall back to the most recent matching sitting type if term is outside the table
+  if (type === 'Revaluation') return resolveExam('mj26rv', null);
+  if (type === 'Makeup') return resolveExam('sme26', null);
+  return resolveExam(examYr >= 26 ? 'mj26' : 'dj24', null);
 }
 
 async function openCaptcha(target) {
@@ -305,6 +395,7 @@ async function openCaptcha(target) {
   }
 
   const html = page.text();
+  const hasJsToken = /name=["']js_token["']/i.test(html);
   const token = (
     html.match(/name=["']Token["'][^>]*value=["']([^"']+)["']/i) ||
     html.match(/value=["']([^"']+)["'][^>]*name=["']Token["']/i) ||
@@ -319,7 +410,9 @@ async function openCaptcha(target) {
     []
   )[1];
   if (!src) throw new Error('Captcha image was not on the VTU form.');
-  const captchaUrl = new URL(src.replace(/&amp;/g, '&'), currentUrl).href;
+  let decodedSrc = src;
+  while (/&amp;/i.test(decodedSrc)) decodedSrc = decodedSrc.replace(/&amp;/gi, '&');
+  const captchaUrl = new URL(decodedSrc, currentUrl).href;
   const img = await vtuRequest(captchaUrl, { cookies, referer: currentUrl });
   if (img.status >= 400 || !img.buf.length) {
     throw new Error(`VTU captcha image failed to load (HTTP ${img.status}).`);
@@ -327,7 +420,7 @@ async function openCaptcha(target) {
   cookies = img.cookies || cookies;
   const mime = img.contentType.includes('png') ? 'image/png' : img.contentType.includes('gif') ? 'image/gif' : 'image/jpeg';
   const id = randomUUID();
-  sessions.set(id, { cookies, token, ...target, created: Date.now() });
+  sessions.set(id, { cookies, token, hasJsToken, ...target, created: Date.now() });
   const tookMs = Date.now() - started;
   console.log(`[captcha] ${target.indexUrl} loaded in ${tookMs}ms`);
   return { sessionId: id, captcha: `data:${mime};base64,${img.buf.toString('base64')}`, tookMs };
@@ -380,9 +473,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/captcha' && req.method === 'POST') {
       pruneSessions();
       const body = await readBody(req);
-      const target = resolveExam(body.examId, body.url);
+      const target = body.semester && body.examType && !body.url
+        ? resolveExamBySem(body.usn, body.semester, body.examType)
+        : resolveExam(body.examId, body.url);
       const opened = await openCaptcha(target);
-      return send(res, 200, { success: true, ...opened });
+      return send(res, 200, { success: true, examName: target.name || '', ...opened });
     }
 
     if (url.pathname === '/api/submit' && req.method === 'POST') {
@@ -396,16 +491,19 @@ const server = http.createServer(async (req, res) => {
       }
       if (captcha.length < 4) return send(res, 200, { success: false, error: 'Enter the captcha letters.' });
       const year = new Date().getFullYear();
+      const form = {
+        lns: usn,
+        captchacode: captcha,
+        Token: session.token,
+      };
+      if (session.hasJsToken) {
+        form.js_token = Buffer.from(`student_access_${year}`).toString('base64');
+      }
       let posted = await vtuRequest(session.resultUrl, {
         cookies: session.cookies,
         method: 'POST',
         referer: session.indexUrl,
-        form: {
-          lns: usn,
-          captchacode: captcha,
-          Token: session.token,
-          js_token: Buffer.from(`student_access_${year}`).toString('base64'),
-        },
+        form,
       });
       let postCookies = posted.cookies;
       let postUrl = session.resultUrl;
@@ -417,6 +515,7 @@ const server = http.createServer(async (req, res) => {
       }
       sessions.delete(body.sessionId);
       const parsed = parseResultHtml(posted.text(), usn);
+      console.log(`[submit] ${session.resultUrl} ${usn} status=${posted.status} ok=${parsed.ok} ${parsed.ok ? 'sems=' + Object.keys(parsed.semesters).join(',') : 'err=' + parsed.error}`);
       if (!parsed.ok) return send(res, 200, { success: false, error: parsed.error, retry: !!parsed.retry });
       const saved = mergeRecord(store[usn] || null, parsed);
       return send(res, 200, { success: true, source: 'live', data: saved });

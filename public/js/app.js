@@ -208,6 +208,12 @@
     const showBnav = !!state.currentData && name !== 'search';
     $('vwDock').style.display = showBnav ? 'flex' : 'none';
 
+    if (name === 'search') {
+      try {
+        history.replaceState(null, '', location.pathname + location.search);
+      } catch {}
+    }
+
     // Active bottom nav highlight
     const activeMap = {
       result: 'bnavResult',
@@ -223,6 +229,21 @@
       $('otherUsnBadge').textContent = state.currentUSN;
       $('otherCaptcha').style.display = 'none';
       $('otherCaptchaInput').value = '';
+      $('otherSemSelect').value = '';
+      $('otherExamType').value = '';
+      $('customUrl').value = '';
+      $('otherExamResolved').textContent = '';
+      const cached = Object.keys(state.currentData.semesters || {})
+        .map(Number)
+        .filter(Boolean)
+        .sort((a, b) => a - b);
+      const hint = $('otherCachedHint');
+      if (cached.length) {
+        hint.textContent = `✅ Already cached: ${cached.map((s) => 'Semester ' + s).join(', ')} (will be refreshed if re-fetched)`;
+        hint.style.display = 'block';
+      } else {
+        hint.style.display = 'none';
+      }
     } else if (name === 'manual' && state.currentData) {
       prepareManualForm();
     } else if (name === 'rank' && state.currentData) {
@@ -731,13 +752,28 @@
   // ============================================================
   async function loadOtherCaptcha() {
     const customUrl = $('customUrl').value.trim();
+    const semester = $('otherSemSelect').value;
+    const examType = $('otherExamType').value;
+    const useAdvanced = $('otherAdvanced').open;
     const examId = $('otherExam').value;
+
+    let payload;
+    if (customUrl) {
+      payload = { url: customUrl };
+    } else if (semester && examType) {
+      payload = { usn: state.currentUSN, semester: Number(semester), examType };
+    } else if (useAdvanced && examId) {
+      payload = { examId };
+    } else {
+      showError('Please select both Semester and Exam Type.');
+      return;
+    }
+
     const refreshBtn = $('otherRefresh');
     refreshBtn.classList.add('is-loading');
     hideError();
     showLoader('Loading captcha...');
     try {
-      const payload = customUrl ? { url: customUrl } : { examId };
       const json = await apiJson(API.captcha, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -749,6 +785,7 @@
       $('otherCaptchaImg').src = '';
       $('otherCaptchaImg').src = json.captcha;
       $('otherCaptchaInput').value = '';
+      $('otherExamResolved').textContent = json.examName ? `Loaded from: ${json.examName}` : '';
       $('otherCaptcha').style.display = 'block';
       setTimeout(() => $('otherCaptchaInput').focus(), 60);
     } catch (err) {
@@ -1283,6 +1320,14 @@
     $('closeChartBtn').addEventListener('click', () => toggleChartCard(false));
 
     // Other Sem view
+    const resetOtherCaptcha = () => {
+      state.otherSession = null;
+      $('otherCaptcha').style.display = 'none';
+      $('otherCaptchaInput').value = '';
+      $('otherExamResolved').textContent = '';
+    };
+    $('otherSemSelect').addEventListener('change', resetOtherCaptcha);
+    $('otherExamType').addEventListener('change', resetOtherCaptcha);
     $('otherBackBtn').addEventListener('click', () => showSection('result'));
     $('otherCaptchaBtn').addEventListener('click', loadOtherCaptcha);
     $('otherRefresh').addEventListener('click', loadOtherCaptcha);

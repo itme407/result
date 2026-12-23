@@ -239,7 +239,7 @@ code {
 main.container {
   flex: 1;
   padding-top: 28px;
-  padding-bottom: 96px;
+  padding-bottom: 132px;
 }
 
 /* ---- History Panel ---------------------------------------- */
@@ -849,6 +849,33 @@ main.container {
 .sub-head { margin-bottom: 20px; }
 .sub-head h2, .rank-board-head h2 { font-size: 1.42rem; font-weight: 800; letter-spacing: -0.02em; }
 .sub-head p, .rank-board-head p { font-size: 0.9rem; color: var(--text-muted); margin-top: 4px; }
+
+.stored-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--pass);
+  margin-top: 4px;
+}
+.advanced-details {
+  border-top: 1px dashed var(--surface-border);
+  padding-top: 12px;
+  margin-top: 2px;
+}
+.advanced-details summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  user-select: none;
+  list-style: none;
+}
+.advanced-details summary:hover { color: var(--primary); }
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
 
 .manual-meta-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 18px; }
 .manual-table-wrap { border: 1px solid var(--surface-border); border-radius: 12px; margin-bottom: 16px; }

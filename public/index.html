@@ -287,31 +287,60 @@
 
     <div class="surface sub-card">
       <div class="sub-head">
-        <h2>Other Sem Results</h2>
-        <p>Fetch another exam sitting, revaluation, or makeup result from VTU and merge it into <strong class="mono-inline" id="otherUsnLabel">&ndash;</strong>.</p>
+        <h2>Other Semester Result</h2>
+        <p>Select the semester and exam type to fetch the result for <strong class="mono-inline" id="otherUsnLabel">&ndash;</strong>.</p>
       </div>
 
       <div class="lookup-form">
         <div class="field-group">
-          <label for="otherExam" class="field-label">Choose Exam Sitting</label>
-          <select id="otherExam" class="select-shell"></select>
+          <label for="otherSemSelect" class="field-label">Semester</label>
+          <select id="otherSemSelect" class="select-shell">
+            <option value="">&mdash; Select Semester &mdash;</option>
+            <option value="1">Semester 1</option>
+            <option value="2">Semester 2</option>
+            <option value="3">Semester 3</option>
+            <option value="4">Semester 4</option>
+            <option value="5">Semester 5</option>
+            <option value="6">Semester 6</option>
+            <option value="7">Semester 7</option>
+            <option value="8">Semester 8</option>
+          </select>
+          <p class="stored-hint" id="otherCachedHint" style="display:none"></p>
         </div>
 
-        <div class="divider-label"><span>OR</span></div>
-
         <div class="field-group">
-          <label for="customUrl" class="field-label">Official results.vtu.ac.in URL</label>
-          <div class="input-shell">
-            <input type="text" id="customUrl" class="mono-input mono-normal" placeholder="https://results.vtu.ac.in/MJ26cbcs/index.php" autocomplete="off" spellcheck="false" />
-          </div>
+          <label for="otherExamType" class="field-label">Exam Type</label>
+          <select id="otherExamType" class="select-shell">
+            <option value="">&mdash; Select Exam Type &mdash;</option>
+            <option value="Regular">Regular</option>
+            <option value="Revaluation">Revaluation</option>
+            <option value="Makeup">Makeup</option>
+          </select>
         </div>
 
         <button type="button" class="btn-primary btn-full" id="otherCaptchaBtn">
-          Load Official Captcha &#10132;
+          Check Result &#10132;
         </button>
+
+        <details class="advanced-details" id="otherAdvanced">
+          <summary>Advanced: choose exam sitting or paste URL</summary>
+          <div class="advanced-body">
+            <div class="field-group">
+              <label for="otherExam" class="field-label">Exam Sitting</label>
+              <select id="otherExam" class="select-shell"></select>
+            </div>
+            <div class="field-group">
+              <label for="customUrl" class="field-label">Official results.vtu.ac.in URL</label>
+              <div class="input-shell">
+                <input type="text" id="customUrl" class="mono-input mono-normal" placeholder="https://results.vtu.ac.in/MJ26cbcs/index.php" autocomplete="off" spellcheck="false" />
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div class="captcha-panel" id="otherCaptcha" style="display:none">
           <div class="divider-label"><span>Solve Captcha to Merge</span></div>
+          <div class="captcha-status" id="otherExamResolved"></div>
           <div class="captcha-row">
             <div class="captcha-img-wrap">
               <img id="otherCaptchaImg" alt="Captcha from results.vtu.ac.in" />
