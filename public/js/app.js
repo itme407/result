@@ -1618,6 +1618,11 @@
     $('fshPdf').addEventListener('click', () => { closeSheet(); generatePDF(); });
     $('fshCsv').addEventListener('click', () => { closeSheet(); exportCsv(); });
 
+    // Disable right-click context menu
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
     // ESC closes sheet & history
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
