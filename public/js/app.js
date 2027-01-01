@@ -33,6 +33,10 @@
     rankType: 'class',
     rankSem: 'all',
     activeSection: 'search',
+    wizardStep: 1,
+    examFilter: 'All',
+    cachedPreview: null,
+    lookupSeq: 0,
     errorTimer: null,
     toastTimer: null,
   };
@@ -175,6 +179,89 @@
   // ============================================================
   // EXAMS
   // ============================================================
+  function renderExamOptions() {
+    const filter = state.examFilter || 'All';
+    const filtered = filter === 'All'
+      ? state.exams
+      : state.exams.filter((e) => (e.type || 'Regular') === filter);
+    const list = filtered.length ? filtered : state.exams;
+    const prev = $('examSelect').value;
+    const opts = list
+      .map((e) => `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.type || 'Regular')})</option>`)
+      .join('');
+    const fallback = '<option value="dj27">Dec 2026 / Jan 2027 (Regular)</option>';
+    $('examSelect').innerHTML = opts || fallback;
+    if (prev && list.some((e) => e.id === prev)) {
+      $('examSelect').value = prev;
+    }
+    const selectedId = $('examSelect').value;
+
+    // Render VTUMATE-style clickable exam cards with type badge
+    const cardList = $('examCardList');
+    if (cardList) {
+      cardList.innerHTML = list
+        .map((e) => {
+          const t = e.type || 'Regular';
+          const tCls = 't-' + t.toLowerCase().replace(/[^a-z]/g, '');
+          const selCls = e.id === selectedId ? ' selected' : '';
+          return `
+            <button type="button" class="exam-card-item${selCls}" data-exam-id="${esc(e.id)}" role="option" aria-selected="${e.id === selectedId ? 'true' : 'false'}">
+              <span>${esc(e.name)}</span>
+              <span class="exam-type-badge ${tCls}">${esc(t)}</span>
+            </button>`;
+        })
+        .join('');
+      cardList.querySelectorAll('.exam-card-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('examSelect').value = btn.dataset.examId;
+          state.captchaSession = null;
+          cardList.querySelectorAll('.exam-card-item').forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          goToWizardStep(3);
+          loadCaptcha();
+        });
+      });
+    }
+
+    const allOpts = state.exams
+      .map((e) => `<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.type || 'Regular')}</option>`)
+      .join('');
+    $('otherExam').innerHTML = allOpts || fallback;
+
+    const otherList = $('otherExamCardList');
+    if (otherList) {
+      const otherSelected = $('otherExam').value || (state.exams[0] && state.exams[0].id) || '';
+      otherList.innerHTML = state.exams
+        .map((e) => {
+          const t = e.type || 'Regular';
+          const tCls = 't-' + t.toLowerCase().replace(/[^a-z]/g, '');
+          const selCls = e.id === otherSelected ? ' selected' : '';
+          return `
+            <button type="button" class="exam-card-item${selCls}" data-exam-id="${esc(e.id)}" role="option" aria-selected="${e.id === otherSelected ? 'true' : 'false'}">
+              <span>${esc(e.name)}</span>
+              <span class="exam-type-badge ${tCls}">${esc(t)}</span>
+            </button>`;
+        })
+        .join('');
+      otherList.querySelectorAll('.exam-card-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('otherExam').value = btn.dataset.examId;
+          $('customUrl').value = '';
+          state.otherSession = null;
+          otherList.querySelectorAll('.exam-card-item').forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          loadOtherCaptcha();
+        });
+      });
+    }
+  }
+
   async function loadExams() {
     try {
       const data = await apiJson(API.exams);
@@ -182,12 +269,49 @@
     } catch {
       state.exams = [];
     }
-    const opts = state.exams
-      .map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`)
-      .join('');
-    const fallback = '<option value="mj26">May / June 2026 · CBCS</option>';
-    $('examSelect').innerHTML = opts || fallback;
-    $('otherExam').innerHTML = opts || fallback;
+    renderExamOptions();
+  }
+
+  function selectedExamName() {
+    const id = $('examSelect').value;
+    const found = state.exams.find((e) => e.id === id);
+    return found ? `${found.name} (${found.type || 'Regular'})` : id;
+  }
+
+  function goToWizardStep(step) {
+    state.wizardStep = step;
+    hideError();
+
+    $('wizardStep1').style.display = step === 1 ? 'flex' : 'none';
+    $('wizardStep2').style.display = step === 2 ? 'flex' : 'none';
+    $('captchaPanel').style.display = step === 3 ? 'block' : 'none';
+
+    const b1 = $('stepBtn1');
+    const b2 = $('stepBtn2');
+    const b3 = $('stepBtn3');
+    const lines = document.querySelectorAll('#stepTracker .step-line');
+
+    b1.className = 'step-pill' + (step === 1 ? ' active' : ' done');
+    b2.className = 'step-pill' + (step === 2 ? ' active' : step > 2 ? ' done' : '');
+    b3.className = 'step-pill' + (step === 3 ? ' active' : '');
+
+    b1.disabled = false;
+    b2.disabled = step < 2 && !USN_RE.test(($('usnInput').value || '').toUpperCase().trim());
+    b3.disabled = step < 3;
+
+    if (lines[0]) lines[0].classList.toggle('done', step > 1);
+    if (lines[1]) lines[1].classList.toggle('done', step > 2);
+
+    const usn = String($('usnInput').value || '').toUpperCase().trim();
+    if (step === 2) {
+      state.currentUSN = usn;
+      $('step2UsnLabel').textContent = usn;
+      renderExamOptions();
+    } else if (step === 3) {
+      state.currentUSN = usn;
+      $('step3UsnLabel').textContent = usn;
+      $('step3ExamLabel').textContent = selectedExamName();
+    }
   }
 
   // ============================================================
@@ -229,10 +353,9 @@
       $('otherUsnBadge').textContent = state.currentUSN;
       $('otherCaptcha').style.display = 'none';
       $('otherCaptchaInput').value = '';
-      $('otherSemSelect').value = '';
-      $('otherExamType').value = '';
       $('customUrl').value = '';
       $('otherExamResolved').textContent = '';
+      renderExamOptions();
       const cached = Object.keys(state.currentData.semesters || {})
         .map(Number)
         .filter(Boolean)
@@ -256,6 +379,34 @@
   // ============================================================
   // USN VALIDATION
   // ============================================================
+  async function checkSavedPreview(usn) {
+    const seq = ++state.lookupSeq;
+    state.cachedPreview = null;
+    const notice = $('savedNotice');
+    if (!USN_RE.test(usn)) {
+      notice.style.display = 'none';
+      return;
+    }
+    try {
+      const json = await apiJson(`${API.student}?usn=${encodeURIComponent(usn)}`);
+      if (seq !== state.lookupSeq) return;
+      if (json.success && json.data) {
+        state.cachedPreview = json;
+        const sems = Object.keys(json.data.semesters || {}).map(Number).sort((a, b) => a - b);
+        const name = (json.data.student && json.data.student.name) || 'Student';
+        $('savedNoticeTitle').textContent = `${json.source === 'sample' ? 'Sample' : 'Saved'}: ${name}`;
+        $('savedNoticeSub').textContent = sems.length
+          ? `Semesters ${sems.join(', ')} ready · or Continue to fetch live from VTU.`
+          : 'Click View Saved or Continue to fetch live.';
+        notice.style.display = 'flex';
+      } else {
+        notice.style.display = 'none';
+      }
+    } catch {
+      if (seq === state.lookupSeq) notice.style.display = 'none';
+    }
+  }
+
   function validateUSN() {
     const input = $('usnInput');
     const clean = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
@@ -264,11 +415,14 @@
     const badge = $('usnBadge');
     const hint = $('usnHint');
     const btn = $('searchBtn');
+    const nextBtn = $('step1NextBtn');
 
     if (!clean) {
       badge.className = 'usn-badge';
       badge.textContent = '';
       btn.disabled = true;
+      nextBtn.disabled = true;
+      $('savedNotice').style.display = 'none';
       hint.textContent = 'Format: 1XX22CS001 (10 characters)';
       return false;
     }
@@ -277,14 +431,17 @@
     badge.className = 'usn-badge ' + (ok ? 'valid' : 'invalid');
     badge.textContent = ok ? '✓ Valid' : '✗ Invalid';
     btn.disabled = !ok;
-    hint.textContent = ok ? 'Looks good! Click Search.' : 'Format: 1XX22CS001 (10 characters)';
+    nextBtn.disabled = !ok;
+    hint.textContent = ok ? 'USN looks valid! Click Continue to pick an exam.' : 'Format: 1XX22CS001 (10 characters)';
+    if (ok) checkSavedPreview(clean);
+    else $('savedNotice').style.display = 'none';
     return ok;
   }
 
   // ============================================================
-  // SEARCH & CAPTCHA FLOW
+  // SEARCH & CAPTCHA FLOW (3-step: 1 USN -> 2 Exam -> 3 Code)
   // ============================================================
-  async function doSearch(usnRaw) {
+  async function doSearch(usnRaw, forceLive) {
     const usn = String(usnRaw || $('usnInput').value || '').toUpperCase().trim();
     if (!USN_RE.test(usn)) {
       showError('Please enter a valid 10-character VTU USN (e.g. 1XX22CS001).');
@@ -294,9 +451,14 @@
     $('usnInput').value = usn;
     validateUSN();
     hideError();
-    $('captchaPanel').style.display = 'none';
-    showLoader('Checking database...');
 
+    if (forceLive) {
+      showSection('search');
+      goToWizardStep(2);
+      return;
+    }
+
+    showLoader('Checking database...');
     try {
       const json = await apiJson(`${API.student}?usn=${encodeURIComponent(usn)}`);
       hideLoader();
@@ -305,8 +467,8 @@
         saveHistory(usn, json.data.student && json.data.student.name);
         renderResult(json.data, json.source || 'saved');
       } else {
-        $('captchaPanel').style.display = 'block';
-        await loadCaptcha();
+        showSection('search');
+        goToWizardStep(2);
       }
     } catch (err) {
       hideLoader();
@@ -496,6 +658,13 @@
     $('statEqPct').textContent = overall.cgpa > 0 ? `Equivalent ${overall.equivalentPercent}% (VTU)` : 'VTU 10-point scale';
     $('statCreditsNote').textContent = overall.totalCredits ? `${overall.earnedCredits}/${overall.totalCredits} credits earned` : 'Credit-mapped';
     $('passBarFill').style.width = `${Math.max(0, Math.min(100, overall.passPercent || 0))}%`;
+    const backlogEl = $('statBacklogs');
+    backlogEl.textContent = String(overall.backlogs || 0);
+    backlogEl.classList.toggle('has-backlog', overall.backlogs > 0);
+    backlogEl.classList.toggle('no-backlog', overall.backlogs === 0);
+    $('statBacklogNote').textContent = overall.backlogs > 0
+      ? `${overall.backlogs} subject${overall.backlogs === 1 ? '' : 's'} to clear`
+      : 'All cleared';
 
     // Populate SGPA dropdown + Rank basis dropdown
     const sgpaSel = $('sgpaSemSelect');
@@ -581,6 +750,16 @@
     return div;
   }
 
+  function gradeBadge(subject) {
+    const g = window.VTU && window.VTU.letterGrade ? window.VTU.letterGrade(subject) : '--';
+    let cls = '';
+    if (g === 'O' || g === 'A+' || g === 'A') cls = 'g-high';
+    else if (g === 'B+' || g === 'B') cls = 'g-mid';
+    else if (g === 'C' || g === 'P') cls = 'g-low';
+    else if (g === 'F' || g === 'AB') cls = 'g-fail';
+    return `<span class="grade-pill ${cls}">${esc(g)}</span>`;
+  }
+
   function buildSubjectTable(subjects) {
     const rows = subjects
       .map(
@@ -591,6 +770,7 @@
         <td class="td-marks">${s.internal ?? '–'}</td>
         <td class="td-marks">${s.external ?? '–'}</td>
         <td class="td-total">${s.total ?? '–'}</td>
+        <td class="td-marks">${gradeBadge(s)}</td>
         <td class="td-result">${resultBadge(s.result)}</td>
       </tr>`
       )
@@ -606,6 +786,7 @@
               <th>IA</th>
               <th>EA</th>
               <th>Total</th>
+              <th>Grade</th>
               <th>Result</th>
             </tr>
           </thead>
@@ -752,20 +933,15 @@
   // ============================================================
   async function loadOtherCaptcha() {
     const customUrl = $('customUrl').value.trim();
-    const semester = $('otherSemSelect').value;
-    const examType = $('otherExamType').value;
-    const useAdvanced = $('otherAdvanced').open;
     const examId = $('otherExam').value;
 
     let payload;
     if (customUrl) {
       payload = { url: customUrl };
-    } else if (semester && examType) {
-      payload = { usn: state.currentUSN, semester: Number(semester), examType };
-    } else if (useAdvanced && examId) {
+    } else if (examId) {
       payload = { examId };
     } else {
-      showError('Please select both Semester and Exam Type.');
+      showError('Please select an exam sitting.');
       return;
     }
 
@@ -1088,13 +1264,14 @@
       doc.text(`Semester ${sem}` + (sgpa > 0 ? `   SGPA: ${sgpa.toFixed(2)}` : ''), 16, y);
       y += 5;
 
-      const head = [['Sub Code', 'Subject Name', 'IA', 'EA', 'Total', 'Result']];
+      const head = [['Sub Code', 'Subject Name', 'IA', 'EA', 'Total', 'Grade', 'Result']];
       const body = subjects.map((s) => [
         s.subject_code,
         s.subject_name,
         s.internal ?? '–',
         s.external ?? '–',
         s.total ?? '–',
+        VTU.letterGrade ? VTU.letterGrade(s) : '–',
         s.result || '–',
       ]);
 
@@ -1106,16 +1283,17 @@
         headStyles: { fillColor: primaryColor, textColor: 255, fontStyle: 'bold' },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
-          0: { cellWidth: 26, fontStyle: 'bold' },
-          1: { cellWidth: 80 },
-          2: { cellWidth: 12, halign: 'center' },
-          3: { cellWidth: 12, halign: 'center' },
-          4: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
-          5: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
+          0: { cellWidth: 24, fontStyle: 'bold' },
+          1: { cellWidth: 74 },
+          2: { cellWidth: 11, halign: 'center' },
+          3: { cellWidth: 11, halign: 'center' },
+          4: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+          5: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+          6: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
         },
         margin: { left: 14, right: 14 },
         didParseCell: (data) => {
-          if (data.section === 'body' && data.column.index === 5) {
+          if (data.section === 'body' && data.column.index === 6) {
             const v = data.cell.raw;
             if (v === 'P') data.cell.styles.textColor = [16, 185, 129];
             if (v === 'F') data.cell.styles.textColor = [239, 68, 68];
@@ -1151,7 +1329,7 @@
     if (!state.currentData) return;
     const { student, semesters } = state.currentData;
     const VTU = window.VTU;
-    const lines = [['USN', 'Name', 'Semester', 'Subject Code', 'Subject Name', 'IA', 'EA', 'Total', 'Credits', 'Result']];
+    const lines = [['USN', 'Name', 'Semester', 'Subject Code', 'Subject Name', 'IA', 'EA', 'Total', 'Grade', 'Credits', 'Result']];
     Object.keys(semesters || {})
       .map(Number)
       .sort((a, b) => a - b)
@@ -1166,6 +1344,7 @@
             s.internal ?? '',
             s.external ?? '',
             s.total ?? '',
+            VTU.letterGrade ? VTU.letterGrade(s) : '',
             VTU.creditFor(student.usn, s, sem, idx),
             s.result || '',
           ]);
@@ -1222,7 +1401,7 @@
     const goHome = (e) => {
       e.preventDefault();
       showSection('search');
-      $('captchaPanel').style.display = 'none';
+      goToWizardStep(1);
       $('usnInput').focus();
     };
     $('brandHome').addEventListener('click', goHome);
@@ -1248,15 +1427,65 @@
     // Close error
     $('closeError').addEventListener('click', hideError);
 
-    // Search form
+    // Search form & 3-step wizard
     $('usnInput').addEventListener('input', validateUSN);
     $('searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      if ($('captchaPanel').style.display !== 'none' && $('captchaInput').value.trim()) {
+      if (state.wizardStep === 1 && validateUSN()) {
+        goToWizardStep(2);
+      } else if (state.wizardStep === 2) {
+        goToWizardStep(3);
+        loadCaptcha();
+      } else if (state.wizardStep === 3 && $('captchaInput').value.trim()) {
         submitCaptchaFn();
+      }
+    });
+
+    $('step1NextBtn').addEventListener('click', () => {
+      if (!validateUSN()) return;
+      goToWizardStep(2);
+    });
+    $('openSavedBtn').addEventListener('click', () => {
+      if (state.cachedPreview && state.cachedPreview.data) {
+        const u = state.cachedPreview.data.student.usn;
+        saveHistory(u, state.cachedPreview.data.student.name);
+        renderResult(state.cachedPreview.data, state.cachedPreview.source || 'saved');
       } else {
         doSearch();
       }
+    });
+    $('step2EditUsn').addEventListener('click', () => goToWizardStep(1));
+    $('step2BackBtn').addEventListener('click', () => goToWizardStep(1));
+    $('step2NextBtn').addEventListener('click', () => {
+      goToWizardStep(3);
+      loadCaptcha();
+    });
+    $('step3BackBtn').addEventListener('click', () => {
+      cancelCaptcha();
+      goToWizardStep(2);
+    });
+    $('step3ChangeExam').addEventListener('click', () => {
+      cancelCaptcha();
+      goToWizardStep(2);
+    });
+    $('stepBtn1').addEventListener('click', () => goToWizardStep(1));
+    $('stepBtn2').addEventListener('click', () => {
+      if (USN_RE.test(($('usnInput').value || '').toUpperCase().trim())) goToWizardStep(2);
+    });
+
+    document.querySelectorAll('#examTypeFilters .filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.examFilter = chip.dataset.filter || 'All';
+        document.querySelectorAll('#examTypeFilters .filter-chip').forEach((c) => {
+          c.classList.toggle('active', c === chip);
+        });
+        renderExamOptions();
+        state.captchaSession = null;
+      });
+    });
+
+    $('examSelect').addEventListener('change', () => {
+      state.captchaSession = null;
     });
 
     // Captcha controls
@@ -1278,9 +1507,16 @@
     // Result toolbar
     $('backBtn').addEventListener('click', () => {
       showSection('search');
-      $('captchaPanel').style.display = 'none';
+      goToWizardStep(1);
       $('captchaInput').value = '';
       $('usnInput').focus();
+    });
+    $('fetchLiveBtn').addEventListener('click', () => {
+      if (!needUSN()) return;
+      $('usnInput').value = state.currentUSN;
+      validateUSN();
+      showSection('search');
+      goToWizardStep(2);
     });
     $('downloadBtn').addEventListener('click', generatePDF);
     $('exportCsvBtn').addEventListener('click', exportCsv);
@@ -1320,14 +1556,6 @@
     $('closeChartBtn').addEventListener('click', () => toggleChartCard(false));
 
     // Other Sem view
-    const resetOtherCaptcha = () => {
-      state.otherSession = null;
-      $('otherCaptcha').style.display = 'none';
-      $('otherCaptchaInput').value = '';
-      $('otherExamResolved').textContent = '';
-    };
-    $('otherSemSelect').addEventListener('change', resetOtherCaptcha);
-    $('otherExamType').addEventListener('change', resetOtherCaptcha);
     $('otherBackBtn').addEventListener('click', () => showSection('result'));
     $('otherCaptchaBtn').addEventListener('click', loadOtherCaptcha);
     $('otherRefresh').addEventListener('click', loadOtherCaptcha);

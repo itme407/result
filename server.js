@@ -28,22 +28,33 @@ const DATA = path.join(ROOT, 'data', 'students.json');
 const VTU = 'https://results.vtu.ac.in';
 
 const EXAMS = [
-  { id: 'mj26', name: 'May / June 2026 · CBCS', path: 'MJ26cbcs' },
-  { id: 'mj26rv', name: 'May / June 2026 · Revaluation', path: 'MJ26rvcbcs' },
-  { id: 'sme26', name: 'Summer / Makeup 2026', path: 'SME26cbcs' },
-  { id: 'ode26', name: 'November 2026 · ODE', path: 'ODEN26cbcs' },
-  { id: 'd25', name: 'Dec 2025 / Jan 2026 · CBCS', path: 'D25J26Ecbcs' },
-  { id: 'd25rv', name: 'Dec 2025 / Jan 2026 · Revaluation', path: 'D25J26RVcbcs' },
-  { id: 'jj25', name: 'June / July 2025 · CBCS', path: 'JJEcbcs25' },
-  { id: 'jj25rv', name: 'June / July 2025 · Revaluation', path: 'JJRVcbcs25' },
-  { id: 'dj25', name: 'Dec 2024 / Jan 2025 · CBCS', path: 'DJcbcs25' },
-  { id: 'dj25rv', name: 'Dec 2024 / Jan 2025 · Revaluation', path: 'DJRVcbcs25' },
-  { id: 'jj24', name: 'June / July 2024 · CBCS', path: 'JJEcbcs24' },
-  { id: 'jj24rv', name: 'June / July 2024 · Revaluation', path: 'JJRVcbcs24' },
-  { id: 'dj24', name: 'Dec 2023 / Jan 2024 · CBCS', path: 'DJcbcs24' },
-  { id: 'dj24rv', name: 'Dec 2023 / Jan 2024 · Revaluation', path: 'DJRVcbcs24' },
-  { id: 'mu25', name: 'Makeup 2025', path: 'MakeUpEcbcs25' },
-  { id: 'mu24', name: 'Makeup 2024', path: 'MakeUpEcbcs24' },
+  { id: 'dj27', name: 'Dec 2026 / Jan 2027', path: 'DJ27cbcs', type: 'Regular' },
+  { id: 'sme26rv', name: 'Summer & Makeup 2026', path: 'SME26rvcbcs', type: 'Revaluation' },
+  { id: 'sme26', name: 'Summer & Makeup 2026', path: 'SME26cbcs', type: 'Summer' },
+  { id: 'mj26', name: 'May / June 2026', path: 'MJ26cbcs', type: 'Regular' },
+  { id: 'mj26rv', name: 'May / June 2026', path: 'MJ26rvcbcs', type: 'Revaluation' },
+  { id: 'ode26', name: 'November 2026 · ODE', path: 'ODEN26cbcs', type: 'ODE' },
+  { id: 'd25', name: 'December 2025 / January 2026', path: 'D25J26Ecbcs', type: 'Regular' },
+  { id: 'd25rv', name: 'December 2025 / January 2026', path: 'D25J26RVcbcs', type: 'Revaluation' },
+  { id: 'jj25', name: 'June / July 2025', path: 'JJEcbcs25', type: 'Regular' },
+  { id: 'jj25rv', name: 'June / July 2025', path: 'JJRVcbcs25', type: 'Revaluation' },
+  { id: 'se25', name: 'Summer Semester 2025', path: 'SEcbcs25', type: 'Summer' },
+  { id: 'serv25', name: 'Summer Semester 2025', path: 'SERVcbcs25', type: 'Revaluation' },
+  { id: 'mu25', name: 'Makeup 2025', path: 'MakeUpEcbcs25', type: 'Makeup' },
+  { id: 'dj25', name: 'December 2024 / January 2025', path: 'DJcbcs25', type: 'Regular' },
+  { id: 'dj25rv', name: 'December 2024 / January 2025', path: 'DJRVcbcs25', type: 'Revaluation' },
+  { id: 'jj24', name: 'June / July 2024', path: 'JJEcbcs24', type: 'Regular' },
+  { id: 'jj24rv', name: 'June / July 2024', path: 'JJRVcbcs24', type: 'Revaluation' },
+  { id: 'mu24', name: 'Makeup 2024', path: 'MakeUpEcbcs24', type: 'Makeup' },
+  { id: 'dj24', name: 'December 2023 / January 2024', path: 'DJcbcs24', type: 'Regular' },
+  { id: 'dj24rv', name: 'December 2023 / January 2024', path: 'DJRVcbcs24', type: 'Revaluation' },
+  { id: 'jj23', name: 'May / June / July 2023', path: 'JJEcbcs23', type: 'Regular' },
+  { id: 'jj23rv', name: 'May / June / July 2023', path: 'JJRVEcbcs23', type: 'Revaluation' },
+  { id: 'mu23', name: 'Makeup 2023', path: 'MakeUpEcbcs23', type: 'Makeup' },
+  { id: 'jf23', name: 'January / February 2023', path: 'JFEcbcs23', type: 'Regular' },
+  { id: 'jf23rv', name: 'January / February 2023', path: 'JFRVEcbcs23', type: 'Revaluation' },
+  { id: 'jj22', name: 'June / July 2022', path: 'JJEcbcs22', type: 'Regular' },
+  { id: 'jj22rv', name: 'June / July 2022', path: 'JJRVEcbcs22', type: 'Revaluation' },
 ];
 
 const sessions = new Map();
@@ -244,8 +255,8 @@ function vtuRequestOnce(url, { cookies = '', method = 'GET', form, referer, time
     'Accept-Language': 'en-US,en;q=0.9',
     Connection: 'close',
     Referer: referer || url,
-    Origin: VTU,
   };
+  if (method === 'POST') headers.Origin = VTU;
   if (cookies) headers.Cookie = cookies;
   let body = null;
   if (form) {
@@ -340,15 +351,19 @@ function resolveExam(examId, customUrl) {
   };
 }
 
-// Resolve VTU sitting path from USN batch year + semester (1-8) + examType (Regular / Revaluation / Makeup)
+// Resolve VTU sitting path from USN batch year + semester (1-8) + examType (Regular / Revaluation / Summer / Makeup)
 const SITTING_BY_TERM = {
-  // key: `${examYear}_${even ? 'E' : 'O'}` -> { Regular, Revaluation, Makeup }
-  '26_E': { Regular: 'mj26', Revaluation: 'mj26rv', Makeup: 'sme26' },
-  '26_O': { Regular: 'd25',  Revaluation: 'd25rv',  Makeup: 'mu25' },
-  '25_E': { Regular: 'jj25', Revaluation: 'jj25rv', Makeup: 'mu25' },
-  '25_O': { Regular: 'dj25', Revaluation: 'dj25rv', Makeup: 'mu24' },
-  '24_E': { Regular: 'jj24', Revaluation: 'jj24rv', Makeup: 'mu24' },
-  '24_O': { Regular: 'dj24', Revaluation: 'dj24rv', Makeup: 'mu24' },
+  // key: `${examYear}_${even ? 'E' : 'O'}` -> { Regular, Revaluation, Summer, Makeup }
+  '27_O': { Regular: 'dj27', Revaluation: 'dj27',   Summer: 'sme26', Makeup: 'sme26' },
+  '26_E': { Regular: 'mj26', Revaluation: 'mj26rv', Summer: 'sme26', Makeup: 'sme26' },
+  '26_O': { Regular: 'd25',  Revaluation: 'd25rv',  Summer: 'se25',  Makeup: 'mu25' },
+  '25_E': { Regular: 'jj25', Revaluation: 'jj25rv', Summer: 'se25',  Makeup: 'mu25' },
+  '25_O': { Regular: 'dj25', Revaluation: 'dj25rv', Summer: 'se25',  Makeup: 'mu24' },
+  '24_E': { Regular: 'jj24', Revaluation: 'jj24rv', Summer: 'mu24',  Makeup: 'mu24' },
+  '24_O': { Regular: 'dj24', Revaluation: 'dj24rv', Summer: 'mu23',  Makeup: 'mu23' },
+  '23_E': { Regular: 'jj23', Revaluation: 'jj23rv', Summer: 'mu23',  Makeup: 'mu23' },
+  '23_O': { Regular: 'jf23', Revaluation: 'jf23rv', Summer: 'mu23',  Makeup: 'mu23' },
+  '22_E': { Regular: 'jj22', Revaluation: 'jj22rv', Summer: 'mu23',  Makeup: 'mu23' },
 };
 
 function resolveExamBySem(usn, semester, examType) {
@@ -360,7 +375,7 @@ function resolveExamBySem(usn, semester, examType) {
   if (!sem || sem < 1 || sem > 8) {
     throw new Error('Select a semester from 1 to 8.');
   }
-  const type = ['Regular', 'Revaluation', 'Makeup'].includes(examType) ? examType : 'Regular';
+  const type = ['Regular', 'Revaluation', 'Summer', 'Makeup'].includes(examType) ? examType : 'Regular';
   const batchYr = parseInt(cleanUsn.slice(3, 5), 10); // e.g. 23 for 2023 batch
   const academicOffset = Math.ceil(sem / 2); // sem 1,2 -> +1 (yr 24); sem 3,4 -> +2 (yr 25); sem 5,6 -> +3 (yr 26)
   const examYr = batchYr + academicOffset;
@@ -371,9 +386,10 @@ function resolveExamBySem(usn, semester, examType) {
     return resolveExam(slot[type], null);
   }
   // Fall back to the most recent matching sitting type if term is outside the table
-  if (type === 'Revaluation') return resolveExam('mj26rv', null);
+  if (type === 'Revaluation') return resolveExam('sme26rv', null);
+  if (type === 'Summer') return resolveExam('sme26', null);
   if (type === 'Makeup') return resolveExam('sme26', null);
-  return resolveExam(examYr >= 26 ? 'mj26' : 'dj24', null);
+  return resolveExam(examYr >= 27 ? 'dj27' : examYr === 26 ? 'mj26' : 'jj22', null);
 }
 
 async function openCaptcha(target) {
