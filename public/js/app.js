@@ -1542,11 +1542,6 @@
     });
 
     // Calc bar action buttons
-    $('add1SemBtn').addEventListener('click', () => {
-      if (!needUSN()) return;
-      $('manualSem').value = '1';
-      showSection('manual');
-    });
     $('otherSemBtn').addEventListener('click', () => {
       if (!needUSN()) return;
       showSection('other');
@@ -1599,7 +1594,6 @@
 
     const goToResult = () => { if (needUSN()) showSection('result'); closeSheet(); };
     const goToOtherSem = () => { if (needUSN()) showSection('other'); closeSheet(); };
-    const goToAdd1Sem = () => { if (needUSN()) { $('manualSem').value = '1'; showSection('manual'); } closeSheet(); };
     const goToClassRank = () => { if (needUSN()) { state.rankType = 'class'; showSection('rank'); } closeSheet(); };
     const goToUnivRank = () => { if (needUSN()) { state.rankType = 'university'; showSection('rank'); } closeSheet(); };
     const goToChart = () => { if (needUSN()) toggleChartCard(true); closeSheet(); };
@@ -1611,7 +1605,6 @@
 
     $('fshResult').addEventListener('click', goToResult);
     $('fshOtherSem').addEventListener('click', goToOtherSem);
-    $('fshAdd1Sem').addEventListener('click', goToAdd1Sem);
     $('fshClassRank').addEventListener('click', goToClassRank);
     $('fshUnivRank').addEventListener('click', goToUnivRank);
     $('fshChart').addEventListener('click', goToChart);
