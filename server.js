@@ -4,6 +4,7 @@ const http = require('http');
 const https = require('https');
 const tls = require('tls');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const grades = require('./lib/grades');
@@ -24,7 +25,10 @@ const vtuHttpsAgent = new https.Agent({
 const PORT = process.env.PORT || 4173;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
-const DATA = path.join(ROOT, 'data', 'students.json');
+const SEED_DATA = path.join(ROOT, 'data', 'students.json');
+const IS_SERVERLESS = !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
+// Vercel's /var/task bundle is read-only; persist runtime cache under /tmp instead.
+const DATA = IS_SERVERLESS ? path.join(os.tmpdir(), 'vtuwise-students.json') : SEED_DATA;
 const VTU = 'https://results.vtu.ac.in';
 
 const EXAMS = [
@@ -142,21 +146,28 @@ function decorate(record) {
 }
 
 function loadStore() {
-  try {
-    return JSON.parse(fs.readFileSync(DATA, 'utf8'));
-  } catch {
-    return {};
+  for (const file of [DATA, SEED_DATA]) {
+    try {
+      if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      // ignore corrupt or unreadable cache files
+    }
   }
+  return {};
 }
 
 function saveStore(store) {
-  fs.mkdirSync(path.dirname(DATA), { recursive: true });
-  const clean = {};
-  Object.entries(store).forEach(([usn, rec]) => {
-    if (rec.student && rec.student.sample) return;
-    clean[usn] = rec;
-  });
-  fs.writeFileSync(DATA, JSON.stringify(clean, null, 2));
+  try {
+    fs.mkdirSync(path.dirname(DATA), { recursive: true });
+    const clean = {};
+    Object.entries(store).forEach(([usn, rec]) => {
+      if (rec.student && rec.student.sample) return;
+      clean[usn] = rec;
+    });
+    fs.writeFileSync(DATA, JSON.stringify(clean, null, 2));
+  } catch (err) {
+    console.warn('[store] write skipped:', err && err.message ? err.message : err);
+  }
 }
 
 let store = loadStore();
